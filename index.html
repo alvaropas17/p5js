@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Snake Dash - Portals & Obstacles</title>
+    <style>
+        body {
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            background-color: #000;
+            font-family: 'Arial Black', sans-serif;
+            overflow: hidden;
+            transition: background 0.1s linear;
+        }
+
+        #game-container {
+            position: relative;
+            padding: 4px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.9);
+        }
+
+        canvas {
+            display: block;
+            background-color: transparent;
+            background-image:
+                linear-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+            background-size: 20px 20px;
+            border: 3px solid rgba(255, 255, 255, 0.8);
+        }
+
+        .score-ui {
+            color: white;
+            font-size: 32px;
+            margin-bottom: 10px;
+            text-shadow: 3px 3px 0px #000;
+            z-index: 10;
+        }
+
+        #power-status {
+            color: #fff;
+            font-size: 18px;
+            height: 25px;
+            margin-top: 5px;
+            text-transform: uppercase;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="score-ui">SCORE: <span id="score">0</span></div>
+
+    <div id="game-container">
+        <canvas id="snakeGame" width="400" height="400"></canvas>
+    </div>
+
+    <div id="power-status"></div>
+
+    <script>
+        const canvas = document.getElementById('snakeGame');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const statusEl = document.getElementById('power-status');
+
+        const grid = 20;
+        let count = 0;
+        let score = 0;
+        let huePos = 0;
+
+        let gameSpeed = 6;
+        let isGhost = false;
+        let powerTimer = 0;
+
+        let snake = {
+            x: 160, y: 160,
+            dx: grid, dy: 0,
+            cells: [],
+            maxCells: 4
+        };
+
+        let apple = { x: 320, y: 320 };
+
+        // --- LÓGICA DE OBSTÁCULOS ---
+        let obstacles = [];
+
+        let powerUp = {
+            x: -100, y: -100,
+            type: null,
+            active: false,
+            colors: { speed: '#FFD700', slow: '#00FF7F', ghost: '#E0FFFF' }
+        };
+
+        let portalA = { x: 40, y: 40, color: '#ff00ff' };
+        let portalB = { x: 340, y: 340, color: '#00ffff' };
+        let justTeleported = false;
+
+        function updateBackground() {
+            huePos += (0.8 + score * 0.1);
+            const color1 = `hsl(${huePos % 360}, 80%, 25%)`;
+            const color2 = `hsl(${(huePos + 90) % 360}, 80%, 15%)`;
+            document.body.style.background = `linear-gradient(135deg, ${color1}, ${color2})`;
+        }
+
+        function spawnPowerUp() {
+            const types = ['speed', 'slow', 'ghost'];
+            powerUp.type = types[Math.floor(Math.random() * types.length)];
+            powerUp.x = Math.floor(Math.random() * 20) * grid;
+            powerUp.y = Math.floor(Math.random() * 20) * grid;
+            powerUp.active = true;
+        }
+
+        function spawnObstacle() {
+            const obs = {
+                x: Math.floor(Math.random() * 20) * grid,
+                y: Math.floor(Math.random() * 20) * grid,
+                lifeTimer: 50 + Math.random() * 100 // Duración aleatoria
+            };
+            // Evitar que aparezca sobre la cabeza de la serpiente
+            if (obs.x !== snake.x && obs.y !== snake.y) {
+                obstacles.push(obs);
+            }
+        }
+
+        function applyPower(type) {
+            powerTimer = 100;
+            if (type === 'speed') {
+                gameSpeed = 3;
+                statusEl.innerText = "⚡ Rayo: ¡Doble Puntos! ⚡";
+                statusEl.style.color = powerUp.colors.speed;
+            } else if (type === 'slow') {
+                gameSpeed = 10;
+                statusEl.innerText = "🐢 Tortuga: Cámara Lenta 🐢";
+                statusEl.style.color = powerUp.colors.slow;
+            } else if (type === 'ghost') {
+                isGhost = true;
+                statusEl.innerText = "👻 Fantasma: Invulnerable 👻";
+                statusEl.style.color = powerUp.colors.ghost;
+            }
+        }
+
+        function resetPowers() {
+            gameSpeed = 6;
+            isGhost = false;
+            statusEl.innerText = "";
+        }
+
+        function drawPortal(p) {
+            ctx.shadowBlur = 20;
+            ctx.shadowColor = p.color;
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = 3;
+            ctx.strokeRect(p.x + 2, p.y + 2, grid - 4, grid - 4);
+            ctx.beginPath();
+            ctx.arc(p.x + grid / 2, p.y + grid / 2, grid / 4, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+
+        function loop() {
+            requestAnimationFrame(loop);
+
+            if (++count < gameSpeed) {
+                updateBackground();
+                return;
+            }
+            count = 0;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Gestionar Powerups y Obstáculos
+            if (powerTimer > 0) {
+                powerTimer--;
+                if (powerTimer === 0) resetPowers();
+            }
+
+            if (!powerUp.active && Math.random() < 0.01) spawnPowerUp();
+            if (Math.random() < 0.03) spawnObstacle();
+
+            snake.x += snake.dx;
+            snake.y += snake.dy;
+
+            if (snake.x < 0) snake.x = canvas.width - grid;
+            else if (snake.x >= canvas.width) snake.x = 0;
+            if (snake.y < 0) snake.y = canvas.height - grid;
+            else if (snake.y >= canvas.height) snake.y = 0;
+
+            if (!justTeleported) {
+                if (snake.x === portalA.x && snake.y === portalA.y) {
+                    snake.x = portalB.x; snake.y = portalB.y;
+                    justTeleported = true;
+                } else if (snake.x === portalB.x && snake.y === portalB.y) {
+                    snake.x = portalA.x; snake.y = portalA.y;
+                    justTeleported = true;
+                }
+            } else {
+                justTeleported = false;
+            }
+
+            snake.cells.unshift({ x: snake.x, y: snake.y });
+            if (snake.cells.length > snake.maxCells) snake.cells.pop();
+
+            drawPortal(portalA);
+            drawPortal(portalB);
+
+            // Dibujar Apple
+            ctx.shadowBlur = 20;
+            ctx.shadowColor = "white";
+            ctx.fillStyle = "white";
+            ctx.beginPath();
+            ctx.arc(apple.x + grid / 2, apple.y + grid / 2, grid / 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Dibujar Obstáculos Temporales
+            obstacles.forEach((obs, index) => {
+                obs.lifeTimer--;
+                if (obs.lifeTimer <= 0) {
+                    obstacles.splice(index, 1);
+                    return;
+                }
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = "#ff0000";
+                ctx.fillStyle = "#aa0000";
+                ctx.fillRect(obs.x + 2, obs.y + 2, grid - 4, grid - 4);
+                ctx.fillStyle = "white";
+                ctx.font = "bold 12px Arial";
+                ctx.fillText("X", obs.x + 6, obs.y + 15);
+
+                // Colisión con obstáculo
+                if (!isGhost && snake.x === obs.x && snake.y === obs.y) {
+                    resetGame();
+                }
+            });
+
+            if (powerUp.active) {
+                ctx.shadowBlur = 20;
+                ctx.shadowColor = powerUp.colors[powerUp.type];
+                ctx.fillStyle = powerUp.colors[powerUp.type];
+                ctx.font = "16px Arial";
+                ctx.fillText(powerUp.type === 'speed' ? '⚡' : powerUp.type === 'slow' ? '🐢' : '👻', powerUp.x + 2, powerUp.y + 16);
+            }
+
+            // Dibujar Serpiente
+            snake.cells.forEach(function (cell, index) {
+                const snakeHue = (huePos + 180) % 360;
+                ctx.fillStyle = isGhost ? `hsla(${snakeHue}, 100%, 70%, 0.5)` : `hsl(${snakeHue}, 100%, 60%)`;
+                ctx.shadowBlur = isGhost ? 30 : 15;
+                ctx.shadowColor = `hsl(${snakeHue}, 100%, 50%)`;
+
+                ctx.fillRect(cell.x + 1, cell.y + 1, grid - 2, grid - 2);
+
+                if (cell.x === apple.x && cell.y === apple.y) {
+                    score += (gameSpeed === 3 ? 2 : 1);
+                    snake.maxCells++;
+                    scoreEl.innerText = score;
+                    apple.x = Math.floor(Math.random() * 20) * grid;
+                    apple.y = Math.floor(Math.random() * 20) * grid;
+                }
+
+                if (powerUp.active && cell.x === powerUp.x && cell.y === powerUp.y) {
+                    applyPower(powerUp.type);
+                    powerUp.active = false;
+                }
+
+                for (let i = index + 1; i < snake.cells.length; i++) {
+                    if (!isGhost && cell.x === snake.cells[i].x && cell.y === snake.cells[i].y) {
+                        resetGame();
+                    }
+                }
+            });
+        }
+
+        function resetGame() {
+            score = 0;
+            scoreEl.innerText = score;
+            snake.x = 160;
+            snake.y = 160;
+            snake.cells = [];
+            snake.maxCells = 4;
+            snake.dx = grid;
+            snake.dy = 0;
+            huePos = 0;
+            powerUp.active = false;
+            obstacles = [];
+            resetPowers();
+            document.body.style.backgroundColor = "red";
+            setTimeout(() => { document.body.style.backgroundColor = "transparent"; }, 100);
+        }
+
+        document.addEventListener('keydown', function (e) {
+            if (e.which === 37 && snake.dx === 0) { snake.dx = -grid; snake.dy = 0; }
+            else if (e.which === 38 && snake.dy === 0) { snake.dy = -grid; snake.dx = 0; }
+            else if (e.which === 39 && snake.dx === 0) { snake.dx = grid; snake.dy = 0; }
+            else if (e.which === 40 && snake.dy === 0) { snake.dy = grid; snake.dx = 0; }
+        });
+
+        requestAnimationFrame(loop);
+    </script>
+</body>
+
+</html>
